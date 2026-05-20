@@ -1,0 +1,316 @@
+<main class="min-h-screen px-4 py-5 sm:px-6 lg:px-8">
+  <section class="mx-auto flex w-full max-w-7xl flex-col gap-6">
+    <header class="grid gap-4">
+      <p class="text-sm font-semibold uppercase tracking-[0.18em] text-teal-700">GitLab CD</p>
+
+      <div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start">
+        <h1 class="max-w-3xl text-3xl font-extrabold text-ink-950 sm:text-5xl">Dashboard de publicação</h1>
+
+        <div class="flex flex-wrap items-center gap-2 lg:justify-end">
+          <button
+            type="button"
+            class="inline-flex h-11 items-center gap-2 rounded-md border px-3 text-sm font-bold transition"
+            [ngClass]="panelButtonClass('configuration')"
+            (click)="openPanel('configuration')"
+          >
+            <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M12 15.5A3.5 3.5 0 1 0 12 8.5a3.5 3.5 0 0 0 0 7Z" stroke="currentColor" stroke-width="1.8"/>
+              <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.05.05a2 2 0 0 1-2.83 2.83l-.05-.05A1.7 1.7 0 0 0 15 19.36a1.7 1.7 0 0 0-1 .92l-.03.08a2 2 0 0 1-3.76 0l-.03-.08a1.7 1.7 0 0 0-1-.92 1.7 1.7 0 0 0-1.87.34l-.05.05a2 2 0 0 1-2.83-2.83l.05-.05A1.7 1.7 0 0 0 4.83 15a1.7 1.7 0 0 0-.92-1l-.08-.03a2 2 0 0 1 0-3.76l.08-.03a1.7 1.7 0 0 0 .92-1 1.7 1.7 0 0 0-.34-1.87l-.05-.05a2 2 0 0 1 2.83-2.83l.05.05A1.7 1.7 0 0 0 9.2 4.83a1.7 1.7 0 0 0 1-.92l.03-.08a2 2 0 0 1 3.76 0l.03.08a1.7 1.7 0 0 0 1 .92 1.7 1.7 0 0 0 1.87-.34l.05-.05a2 2 0 0 1 2.83 2.83l-.05.05A1.7 1.7 0 0 0 19.37 9.2c.15.4.48.73.9.9l.08.03a2 2 0 0 1 0 3.76l-.08.03a1.7 1.7 0 0 0-.88 1.08Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+            </svg>
+            Configuração
+          </button>
+
+          <button
+            type="button"
+            class="inline-flex h-11 items-center gap-2 rounded-md border px-3 text-sm font-bold transition"
+            [ngClass]="panelButtonClass('projects')"
+            (click)="openPanel('projects')"
+          >
+            <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v11a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17.5v-11Z" stroke="currentColor" stroke-width="1.8"/>
+              <path d="M8 9h8M8 13h5M8 17h8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+              <path d="M17 4v16" stroke="currentColor" stroke-width="1.4" stroke-dasharray="2 3"/>
+            </svg>
+            Projetos
+          </button>
+        </div>
+      </div>
+
+      <div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start">
+        <p class="max-w-3xl text-sm leading-6 text-slate-600 sm:text-base">
+          Monitoramento via API para deploys, pipelines ativos e tag produtiva disponível para rollback.
+        </p>
+
+        <div class="flex flex-wrap items-center gap-3 lg:justify-end">
+          <button
+            type="button"
+            class="inline-flex h-11 items-center gap-2 rounded-md bg-ink-950 px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-ink-800 disabled:cursor-not-allowed disabled:bg-slate-400"
+            [disabled]="!token() || projects().length === 0"
+            (click)="monitoring() ? stopMonitoring() : startMonitoring()"
+          >
+            <span class="h-2.5 w-2.5 rounded-full" [ngClass]="monitoring() ? 'bg-emerald-300' : 'bg-slate-300'"></span>
+            {{ monitoring() ? 'Pausar monitor' : 'Iniciar monitor' }}
+          </button>
+
+          <button
+            type="button"
+            class="inline-flex h-11 items-center gap-2 rounded-md border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-sky-400 hover:text-sky-700 disabled:cursor-not-allowed disabled:text-slate-400"
+            [disabled]="loading()"
+            (click)="refresh()"
+          >
+            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M20 12a8 8 0 0 1-14.93 4M4 12A8 8 0 0 1 18.93 8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+              <path d="M5 20v-4h4M19 4v4h-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            Atualizar
+          </button>
+
+          <button
+            type="button"
+            class="inline-flex h-11 items-center gap-2 rounded-md border border-teal-200 bg-teal-50 px-4 text-sm font-semibold text-teal-800 shadow-sm transition hover:border-teal-300 hover:bg-teal-100 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-50 disabled:text-slate-400"
+            [disabled]="monitors().length === 0"
+            (click)="exportMarkdownLogs()"
+          >
+            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M12 3v11m0 0 4-4m-4 4-4-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M5 15v3.5A2.5 2.5 0 0 0 7.5 21h9a2.5 2.5 0 0 0 2.5-2.5V15" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+            </svg>
+            Exportar Markdown
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <div *ngIf="activePanel()" class="fixed inset-0 z-50 grid place-items-center bg-ink-950/55 px-4 py-6 backdrop-blur-sm">
+      <section *ngIf="activePanel() === 'configuration'" class="max-h-[calc(100vh-3rem)] w-full max-w-3xl overflow-y-auto rounded-lg border border-teal-100 bg-white p-5 shadow-2xl shadow-ink-950/25 sm:p-6">
+        <div class="flex items-start justify-between gap-4 border-b border-slate-200 pb-4">
+        <div>
+          <h2 class="text-xl font-extrabold text-ink-950">Configuração</h2>
+          <p class="mt-1 text-sm text-slate-500">Token, notificações e frequência de consulta da API.</p>
+        </div>
+        <button type="button" class="rounded-md border border-slate-200 bg-white p-2 text-slate-500 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600" (click)="closePanel()" aria-label="Fechar configuracao">
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="m6 6 12 12M18 6 6 18" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>
+          </svg>
+        </button>
+        </div>
+
+        <div class="mt-5 grid gap-5 lg:grid-cols-[1.2fr_0.8fr]">
+        <label class="block">
+          <span class="text-sm font-semibold text-slate-700">Personal token</span>
+          <div class="mt-2 flex overflow-hidden rounded-md border border-slate-300 bg-white focus-within:border-teal-500 focus-within:ring-2 focus-within:ring-teal-100">
+            <input
+              class="min-w-0 flex-1 border-0 px-3 py-3 text-sm outline-none"
+              [type]="tokenVisible() ? 'text' : 'password'"
+              [ngModel]="token()"
+              (ngModelChange)="updateToken($event)"
+              autocomplete="off"
+              placeholder="glpat-..."
+            >
+            <button class="inline-flex items-center gap-2 px-3 text-sm font-semibold text-teal-700" type="button" (click)="toggleTokenVisibility()">
+              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z" stroke="currentColor" stroke-width="1.8"/>
+                <path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z" stroke="currentColor" stroke-width="1.8"/>
+              </svg>
+              {{ tokenVisible() ? 'Ocultar' : 'Mostrar' }}
+            </button>
+          </div>
+        </label>
+
+        <label class="block">
+          <span class="text-sm font-semibold text-slate-700">Intervalo</span>
+          <select
+            class="mt-2 h-12 w-full rounded-md border border-slate-300 bg-white px-3 text-sm outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-100"
+            [ngModel]="pollIntervalSeconds()"
+            (ngModelChange)="updatePollInterval($event)"
+          >
+            <option value="10">10 segundos</option>
+            <option value="30">30 segundos</option>
+            <option value="60">1 minuto</option>
+            <option value="300">5 minutos</option>
+          </select>
+        </label>
+        </div>
+
+        <button
+          type="button"
+          class="mt-5 inline-flex h-11 items-center gap-2 rounded-md border border-sky-200 bg-sky-50 px-4 text-sm font-bold text-sky-700 transition hover:border-sky-300 hover:bg-sky-100 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-50 disabled:text-slate-400"
+          [disabled]="notificationPermission() === 'granted' || !notifications.supported"
+          (click)="enableNotifications()"
+        >
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M18 9a6 6 0 1 0-12 0c0 7-3 7-3 7h18s-3 0-3-7Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+            <path d="M10 20a2 2 0 0 0 4 0" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+          </svg>
+          {{ notificationPermission() === 'granted' ? 'Notificações ativas' : 'Ativar notificações' }}
+        </button>
+      </section>
+
+      <section *ngIf="activePanel() === 'projects'" class="max-h-[calc(100vh-3rem)] w-full max-w-4xl overflow-y-auto rounded-lg border border-sky-100 bg-white p-5 shadow-2xl shadow-ink-950/25 sm:p-6">
+        <div class="flex items-start justify-between gap-4 border-b border-slate-200 pb-4">
+        <div>
+          <h2 class="text-xl font-extrabold text-ink-950">Projetos</h2>
+          <p class="mt-1 text-sm text-slate-500">Cadastre um ou mais pares grupo/projeto para monitorar.</p>
+        </div>
+        <button type="button" class="rounded-md border border-slate-200 bg-white p-2 text-slate-500 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600" (click)="closePanel()" aria-label="Fechar projetos">
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="m6 6 12 12M18 6 6 18" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>
+          </svg>
+        </button>
+        </div>
+
+        <div class="mt-5 grid gap-4 lg:grid-cols-[1fr_1fr_auto] lg:items-end">
+        <label>
+          <span class="text-sm font-semibold text-slate-700">Grupo</span>
+          <input
+            class="mt-2 h-12 w-full rounded-md border border-slate-300 bg-white px-3 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-100"
+            [ngModel]="form().group"
+            (ngModelChange)="updateForm('group', $event)"
+            placeholder="grupo/subgrupo"
+          >
+        </label>
+        <label>
+          <span class="text-sm font-semibold text-slate-700">Projeto</span>
+          <input
+            class="mt-2 h-12 w-full rounded-md border border-slate-300 bg-white px-3 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-100"
+            [ngModel]="form().project"
+            (ngModelChange)="updateForm('project', $event)"
+            placeholder="nome-do-projeto"
+          >
+        </label>
+        <button
+          type="button"
+          class="inline-flex h-12 items-center justify-center gap-2 rounded-md bg-sky-600 px-4 text-sm font-bold text-white shadow-sm transition hover:bg-sky-700 disabled:cursor-not-allowed disabled:bg-slate-400"
+          [disabled]="!form().group || !form().project"
+          (click)="addProject()"
+        >
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+          Adicionar
+        </button>
+        </div>
+
+        <div class="mt-5 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+        <article *ngFor="let project of projects()" class="rounded-lg border border-slate-200 bg-slate-50 p-4">
+          <p class="truncate text-sm font-semibold text-slate-500">{{ project.group }}</p>
+          <div class="mt-1 flex items-center justify-between gap-3">
+            <strong class="truncate text-base text-ink-950">{{ project.project }}</strong>
+            <button type="button" class="shrink-0 rounded-md p-2 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600" (click)="removeProject(project.id)" aria-label="Remover projeto">
+              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="m6 6 12 12M18 6 6 18" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>
+              </svg>
+            </button>
+          </div>
+        </article>
+        </div>
+      </section>
+    </div>
+
+    <section class="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+      <article class="rounded-lg border border-white/70 bg-white/86 p-5 shadow-panel backdrop-blur">
+        <p class="text-sm font-medium text-slate-500">Projetos conectados</p>
+        <strong class="mt-3 block text-3xl font-extrabold text-ink-950">{{ connectedCount() }}/{{ projects().length }}</strong>
+      </article>
+      <article class="rounded-lg border border-white/70 bg-white/86 p-5 shadow-panel backdrop-blur">
+        <p class="text-sm font-medium text-slate-500">Deploys em andamento</p>
+        <strong class="mt-3 block text-3xl font-extrabold text-amber-600">{{ deployingCount() }}</strong>
+      </article>
+      <article class="rounded-lg border border-white/70 bg-white/86 p-5 shadow-panel backdrop-blur">
+        <p class="text-sm font-medium text-slate-500">Tags de rollback</p>
+        <strong class="mt-3 block text-3xl font-extrabold text-teal-700">{{ rollbackCount() }}</strong>
+      </article>
+      <article class="rounded-lg border border-white/70 bg-white/86 p-5 shadow-panel backdrop-blur">
+        <p class="text-sm font-medium text-slate-500">Alertas</p>
+        <strong class="mt-3 block text-3xl font-extrabold text-rose-600">{{ failedCount() }}</strong>
+      </article>
+    </section>
+
+    <section class="rounded-lg border border-white/70 bg-white/82 p-4 shadow-panel backdrop-blur sm:p-5">
+      <div class="flex flex-col gap-2 border-b border-slate-200 pb-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h2 class="text-lg font-bold text-ink-950">Monitoramento</h2>
+          <p class="text-sm text-slate-500">
+            Última verificação:
+            <span class="font-medium text-slate-700">{{ lastRefresh() ? (lastRefresh() | date:'HH:mm:ss') : 'aguardando' }}</span>
+          </p>
+        </div>
+        <span class="inline-flex w-fit items-center gap-2 rounded-md px-3 py-1.5 text-sm font-semibold ring-1" [ngClass]="monitoring() ? 'bg-emerald-50 text-emerald-700 ring-emerald-200' : 'bg-slate-100 text-slate-600 ring-slate-200'">
+          <span class="h-2 w-2 rounded-full" [ngClass]="monitoring() ? 'bg-emerald-500' : 'bg-slate-400'"></span>
+          {{ monitoring() ? 'Monitor ativo' : 'Monitor pausado' }}
+        </span>
+      </div>
+
+      <div *ngIf="projects().length === 0" class="grid min-h-[360px] place-items-center text-center">
+        <div>
+          <p class="text-xl font-bold text-ink-950">Nenhum projeto configurado</p>
+          <p class="mt-2 max-w-md text-sm leading-6 text-slate-500">Adicione pelo menos um par grupo/projeto para iniciar o acompanhamento.</p>
+        </div>
+      </div>
+
+      <div *ngIf="projects().length > 0" class="mt-5 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <article
+          *ngFor="let monitor of monitors(); let index = index; trackBy: trackByTarget"
+          class="project-card rounded-lg border p-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"
+          [ngClass]="projectCardClass(index, monitor)"
+        >
+          <div class="flex items-start justify-between gap-3">
+            <div class="min-w-0">
+              <p class="truncate text-sm font-medium text-slate-500">{{ monitor.target.group }}</p>
+              <h3 class="mt-1 truncate text-xl font-extrabold text-ink-950">{{ monitor.target.project }}</h3>
+            </div>
+            <span class="shrink-0 rounded-md px-2.5 py-1 text-xs font-bold ring-1" [ngClass]="statusClass(monitor)">
+              {{ statusLabel(monitor) }}
+            </span>
+          </div>
+
+          <div class="mt-5 grid gap-3 text-sm">
+            <div class="rounded-md bg-white/70 p-3 ring-1 ring-white/80">
+              <p class="font-semibold text-slate-500">Rollback</p>
+              <p class="mt-1 truncate text-base font-bold text-ink-950">{{ monitor.rollbackTag?.name ?? 'Tag não encontrada' }}</p>
+              <p class="mt-1 truncate text-xs text-slate-500">{{ monitor.rollbackTag?.commit?.short_id ?? '-' }} {{ monitor.rollbackTag?.commit?.title ?? '' }}</p>
+            </div>
+
+            <div class="rounded-md bg-white/70 p-3 ring-1 ring-white/80">
+              <p class="font-semibold text-slate-500">Pipeline</p>
+              <a
+                *ngIf="displayPipeline(monitor)"
+                class="mt-1 block truncate text-base font-bold text-amber-700 underline-offset-4 hover:underline"
+                [href]="displayPipeline(monitor)?.web_url"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                #{{ displayPipeline(monitor)?.iid }} {{ displayPipeline(monitor)?.status }} em {{ displayPipeline(monitor)?.ref }}
+              </a>
+              <p *ngIf="!displayPipeline(monitor)" class="mt-1 text-base font-bold text-ink-950">
+                {{ monitor.lastPipelineId ? ('Último #' + monitor.lastPipelineId) : 'Sem pipeline recente' }}
+              </p>
+              <p class="mt-1 text-xs font-medium text-slate-500">
+                Log: {{ monitor.pipelineLog?.length ?? 0 }} pipeline(s)
+              </p>
+            </div>
+          </div>
+
+          <p *ngIf="monitor.error" class="mt-4 rounded-md bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-700">
+            {{ monitor.error }}
+          </p>
+
+          <div class="mt-4 flex items-center justify-between gap-3 text-xs text-slate-500">
+            <a
+              *ngIf="monitor.project"
+              class="font-semibold text-teal-700 underline-offset-4 hover:underline"
+              [href]="monitor.project.web_url"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Abrir no GitLab
+            </a>
+            <button type="button" class="ml-auto font-semibold text-slate-500 hover:text-rose-600" (click)="removeProject(monitor.target.id)">
+              Remover
+            </button>
+          </div>
+        </article>
+      </div>
+    </section>
+  </section>
+</main>

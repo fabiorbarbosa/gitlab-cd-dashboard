@@ -1,0 +1,62 @@
+:host {
+  display: block;
+}
+
+input::placeholder {
+  color: #94a3b8;
+}
+
+.project-card:not(.project-card-deploying) {
+  animation: project-card-added 1.2s ease-out;
+}
+
+.project-card-deploying {
+  animation: project-card-deploying 1.6s ease-in-out infinite;
+}
+
+.project-card-new-pipeline {
+  animation: project-card-new-pipeline 1.4s ease-out;
+}
+
+@keyframes project-card-added {
+  0% {
+    box-shadow: 0 0 0 0 rgb(20 184 166 / 0.42);
+    transform: scale(0.985);
+  }
+
+  70% {
+    box-shadow: 0 0 0 12px rgb(20 184 166 / 0);
+  }
+
+  100% {
+    box-shadow: 0 0 0 0 rgb(20 184 166 / 0);
+    transform: scale(1);
+  }
+}
+
+@keyframes project-card-deploying {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgb(245 158 11 / 0.5);
+  }
+
+  50% {
+    box-shadow: 0 0 0 10px rgb(245 158 11 / 0);
+  }
+}
+
+@keyframes project-card-new-pipeline {
+  0% {
+    box-shadow: 0 0 0 0 rgb(14 165 233 / 0.55);
+    transform: scale(0.99);
+  }
+
+  65% {
+    box-shadow: 0 0 0 14px rgb(14 165 233 / 0);
+  }
+
+  100% {
+    box-shadow: 0 0 0 0 rgb(14 165 233 / 0);
+    transform: scale(1);
+  }
+}

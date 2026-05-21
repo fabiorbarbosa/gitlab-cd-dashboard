@@ -1,23 +1,35 @@
 export type MonitorState = 'idle' | 'loading' | 'healthy' | 'deploying' | 'failed';
 export type DashboardPanel = 'configuration' | 'projects' | null;
+export type GitLabEnvironment = 'production' | 'homologation' | 'development';
 
 export interface ProjectTarget {
   id: string;
   group: string;
   project: string;
+  environment: GitLabEnvironment;
 }
 
 export interface ProjectForm {
   group: string;
   project: string;
+  environment: GitLabEnvironment | '';
 }
 
 export interface GitLabProject {
   id: number;
   name: string;
+  path: string;
   path_with_namespace: string;
   web_url: string;
   default_branch: string;
+}
+
+export interface GitLabGroup {
+  id: number;
+  name: string;
+  path: string;
+  full_path: string;
+  web_url: string;
 }
 
 export interface GitLabTag {

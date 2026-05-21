@@ -6,6 +6,10 @@ input::placeholder {
   color: #94a3b8;
 }
 
+.project-monitor-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+}
+
 .project-card:not(.project-card-deploying) {
   animation: project-card-added 1.2s ease-out;
 }

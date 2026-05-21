@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { Component, OnDestroy, computed, inject, signal } from '@angular/core';
+import { Component, ElementRef, OnDestroy, ViewChild, computed, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { Store } from '@ngrx/store';
@@ -8,7 +8,10 @@ import { catchError, finalize, switchMap, tap } from 'rxjs/operators';
 import {
   DashboardPanel,
   GitLabDeployment,
+  GitLabEnvironment,
+  GitLabGroup,
   GitLabPipeline,
+  GitLabProject,
   GitLabTag,
   PipelineLogEntry,
   ProjectForm,
@@ -30,7 +33,6 @@ import {
   selectToken
 } from './store/dashboard.selectors';
 
-const PRODUCTIVE_TAG_PATTERN = /(^v?\d+\.\d+\.\d+)|prod|production|release/i;
 const ACTIVE_DEPLOY_STATUSES = new Set(['created', 'waiting_for_resource', 'preparing', 'pending', 'running']);
 const FAILED_STATUSES = new Set(['failed', 'canceled', 'skipped']);
 
@@ -46,6 +48,9 @@ export class AppComponent implements OnDestroy {
   private readonly store = inject(Store);
   readonly notifications = inject(NotificationService);
   private pollingSubscription?: Subscription;
+  @ViewChild('groupComboboxAnchor') private groupComboboxAnchor?: ElementRef<HTMLElement>;
+  @ViewChild('projectComboboxAnchor') private projectComboboxAnchor?: ElementRef<HTMLElement>;
+  @ViewChild('environmentComboboxAnchor') private environmentComboboxAnchor?: ElementRef<HTMLElement>;
 
   readonly token = toSignal(this.store.select(selectToken), { initialValue: '' });
   readonly projects = toSignal(this.store.select(selectProjects), { initialValue: [] });
@@ -57,13 +62,44 @@ export class AppComponent implements OnDestroy {
   readonly lastRefresh = toSignal(this.store.select(selectLastRefresh), { initialValue: null });
 
   readonly tokenVisible = signal(false);
-  readonly form = signal<ProjectForm>({ group: '', project: '' });
+  readonly form = signal<ProjectForm>({ group: '', project: '', environment: '' });
+  readonly environments: GitLabEnvironment[] = ['production', 'homologation', 'development'];
+  readonly availableGroups = signal<GitLabGroup[]>([]);
+  readonly availableProjects = signal<GitLabProject[]>([]);
+  readonly loadingGroups = signal(false);
+  readonly loadingProjects = signal(false);
+  readonly groupComboboxOpen = signal(false);
+  readonly projectComboboxOpen = signal(false);
+  readonly environmentComboboxOpen = signal(false);
+  readonly groupDropdownStyle = signal<Record<string, string>>({});
+  readonly projectDropdownStyle = signal<Record<string, string>>({});
+  readonly environmentDropdownStyle = signal<Record<string, string>>({});
   readonly notificationPermission = signal<NotificationPermission>(this.notifications.permission);
 
   readonly connectedCount = computed(() => this.monitors().filter((monitor) => monitor.project).length);
   readonly deployingCount = computed(() => this.monitors().filter((monitor) => monitor.state === 'deploying').length);
   readonly failedCount = computed(() => this.monitors().filter((monitor) => monitor.state === 'failed').length);
   readonly rollbackCount = computed(() => this.monitors().filter((monitor) => monitor.rollbackTag).length);
+  readonly canExportLog = computed(() => !this.monitoring() || this.deployingCount() === 0);
+  readonly filteredGroups = computed(() => {
+    const query = this.form().group.toLowerCase();
+    return this.availableGroups()
+      .filter((group) => !query || group.full_path.toLowerCase().includes(query) || group.name.toLowerCase().includes(query))
+      .slice(0, 40);
+  });
+  readonly filteredProjects = computed(() => {
+    const query = this.form().project.toLowerCase();
+    return this.availableProjects()
+      .filter((project) => {
+        const value = this.projectPathValue(project).toLowerCase();
+        return !query || value.includes(query) || project.name.toLowerCase().includes(query) || project.path_with_namespace.toLowerCase().includes(query);
+      })
+      .slice(0, 40);
+  });
+  readonly filteredEnvironments = computed(() => {
+    const query = this.form().environment.toLowerCase();
+    return this.environments.filter((environment) => !query || environment.includes(query));
+  });
 
   ngOnDestroy(): void {
     this.stopMonitoring();
@@ -71,10 +107,33 @@ export class AppComponent implements OnDestroy {
 
   updateToken(value: string): void {
     this.store.dispatch(DashboardActions.updateToken({ token: value.trim() }));
+    this.availableGroups.set([]);
+    this.availableProjects.set([]);
   }
 
   updateForm(field: keyof ProjectForm, value: string): void {
-    this.form.update((current) => ({ ...current, [field]: value.trim() }));
+    const nextValue = value.trim();
+    this.form.update((current) => ({
+      ...current,
+      [field]: nextValue,
+      ...(field === 'group' ? { project: '' } : {})
+    }));
+
+    if (field === 'group') {
+      this.groupComboboxOpen.set(true);
+      this.updateComboboxPosition('group');
+      this.loadProjectsForSelectedGroup(nextValue);
+    }
+
+    if (field === 'project') {
+      this.projectComboboxOpen.set(true);
+      this.updateComboboxPosition('project');
+    }
+
+    if (field === 'environment') {
+      this.environmentComboboxOpen.set(true);
+      this.updateComboboxPosition('environment');
+    }
   }
 
   updatePollInterval(value: string): void {
@@ -90,7 +149,7 @@ export class AppComponent implements OnDestroy {
 
   addProject(): void {
     const form = this.form();
-    if (!form.group || !form.project) {
+    if (!form.group || !form.project || !form.environment) {
       return;
     }
 
@@ -103,10 +162,14 @@ export class AppComponent implements OnDestroy {
       project: {
         id: crypto.randomUUID(),
         group: form.group,
-        project: form.project
+        project: form.project,
+        environment: form.environment
       }
     }));
-    this.form.set({ group: '', project: '' });
+    this.form.set({ group: '', project: '', environment: '' });
+    this.groupComboboxOpen.set(false);
+    this.projectComboboxOpen.set(false);
+    this.environmentComboboxOpen.set(false);
   }
 
   removeProject(id: string): void {
@@ -124,6 +187,10 @@ export class AppComponent implements OnDestroy {
 
   openPanel(panel: Exclude<DashboardPanel, null>): void {
     this.store.dispatch(DashboardActions.openPanel({ panel }));
+    if (panel === 'projects') {
+      this.loadGroups();
+      this.loadProjectsForSelectedGroup(this.form().group);
+    }
   }
 
   closePanel(): void {
@@ -224,6 +291,13 @@ export class AppComponent implements OnDestroy {
   }
 
   projectCardClass(index: number, monitor: ProjectMonitor): string {
+    const deployClass = monitor.state === 'deploying' ? 'project-card-deploying ring-2 ring-amber-300' : '';
+    const pipelineClass = monitor.state !== 'deploying' && monitor.newPipelineDetectedAt ? 'project-card-new-pipeline' : '';
+
+    return `${this.projectPaletteClass(index)} ${deployClass} ${pipelineClass}`;
+  }
+
+  projectPaletteClass(index: number): string {
     const palette = [
       'border-teal-200 bg-teal-50/80 hover:border-teal-300',
       'border-sky-200 bg-sky-50/80 hover:border-sky-300',
@@ -231,14 +305,105 @@ export class AppComponent implements OnDestroy {
       'border-rose-200 bg-rose-50/80 hover:border-rose-300',
       'border-indigo-200 bg-indigo-50/80 hover:border-indigo-300'
     ];
-    const deployClass = monitor.state === 'deploying' ? 'project-card-deploying ring-2 ring-amber-300' : '';
-    const pipelineClass = monitor.state !== 'deploying' && monitor.newPipelineDetectedAt ? 'project-card-new-pipeline' : '';
 
-    return `${palette[index % palette.length]} ${deployClass} ${pipelineClass}`;
+    return palette[index % palette.length];
   }
 
   displayPipeline(monitor: ProjectMonitor): GitLabPipeline | undefined {
     return monitor.activePipeline ?? monitor.latestPipeline;
+  }
+
+  toggleGroupCombobox(): void {
+    this.groupComboboxOpen.update((open) => !open);
+    this.updateComboboxPosition('group');
+    this.loadGroups();
+  }
+
+  toggleProjectCombobox(): void {
+    if (!this.form().group) {
+      return;
+    }
+
+    this.projectComboboxOpen.update((open) => !open);
+    this.updateComboboxPosition('project');
+    this.loadProjectsForSelectedGroup(this.form().group);
+  }
+
+  toggleEnvironmentCombobox(): void {
+    this.environmentComboboxOpen.update((open) => !open);
+    this.updateComboboxPosition('environment');
+  }
+
+  openGroupCombobox(): void {
+    this.groupComboboxOpen.set(true);
+    this.updateComboboxPosition('group');
+    this.loadGroups();
+  }
+
+  openProjectCombobox(): void {
+    this.projectComboboxOpen.set(true);
+    this.updateComboboxPosition('project');
+    this.loadProjectsForSelectedGroup(this.form().group);
+  }
+
+  openEnvironmentCombobox(): void {
+    this.environmentComboboxOpen.set(true);
+    this.updateComboboxPosition('environment');
+  }
+
+  selectGroup(group: GitLabGroup): void {
+    this.form.update((current) => ({ ...current, group: group.full_path, project: '' }));
+    this.groupComboboxOpen.set(false);
+    this.projectComboboxOpen.set(true);
+    this.loadProjectsForSelectedGroup(group.full_path);
+    setTimeout(() => this.updateComboboxPosition('project'));
+  }
+
+  selectProject(project: GitLabProject): void {
+    this.form.update((current) => ({ ...current, project: this.projectPathValue(project) }));
+    this.projectComboboxOpen.set(false);
+  }
+
+  selectEnvironment(environment: GitLabEnvironment): void {
+    this.form.update((current) => ({ ...current, environment }));
+    this.environmentComboboxOpen.set(false);
+  }
+
+  private updateComboboxPosition(kind: 'group' | 'project' | 'environment'): void {
+    const anchor = kind === 'group'
+      ? this.groupComboboxAnchor?.nativeElement
+      : kind === 'project'
+        ? this.projectComboboxAnchor?.nativeElement
+        : this.environmentComboboxAnchor?.nativeElement;
+    if (!anchor) {
+      return;
+    }
+
+    const rect = anchor.getBoundingClientRect();
+    const gap = 4;
+    const maxHeight = Math.max(160, window.innerHeight - rect.bottom - 16);
+    const style = {
+      left: `${rect.left}px`,
+      top: `${rect.bottom + gap}px`,
+      width: `${rect.width}px`,
+      maxHeight: `${maxHeight}px`
+    };
+
+    if (kind === 'group') {
+      this.groupDropdownStyle.set(style);
+    } else if (kind === 'project') {
+      this.projectDropdownStyle.set(style);
+    } else {
+      this.environmentDropdownStyle.set(style);
+    }
+  }
+
+  projectPathValue(project: GitLabProject): string {
+    const groupPath = this.form().group;
+    const prefix = `${groupPath}/`;
+    return project.path_with_namespace.startsWith(prefix)
+      ? project.path_with_namespace.slice(prefix.length)
+      : project.path;
   }
 
   exportMarkdownLogs(): void {
@@ -255,6 +420,7 @@ export class AppComponent implements OnDestroy {
     for (const monitor of this.monitors()) {
       lines.push(`## ${monitor.target.group}/${monitor.target.project}`);
       lines.push('');
+      lines.push(`- Ambiente: ${monitor.target.environment}`);
       lines.push(`- Estado atual: ${this.statusLabel(monitor)}`);
       lines.push(`- Última verificação: ${monitor.lastCheckedAt ? new Date(monitor.lastCheckedAt).toISOString() : 'não executada'}`);
       lines.push(`- Tag para rollback: ${monitor.rollbackTag?.name ?? 'não identificada'}`);
@@ -278,7 +444,7 @@ export class AppComponent implements OnDestroy {
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
     anchor.href = url;
-    anchor.download = `gitlab-cd-pipeline-log-${new Date().toISOString().slice(0, 10)}.md`;
+    anchor.download = `gitlab-cd-pipeline-log-${new Date().toISOString().slice(0, 10)}.log`;
     anchor.click();
     URL.revokeObjectURL(url);
   }
@@ -293,13 +459,50 @@ export class AppComponent implements OnDestroy {
     return monitor.target.id;
   }
 
+  loadGroups(): void {
+    const token = this.token();
+    if (!token || this.loadingGroups() || this.availableGroups().length > 0) {
+      return;
+    }
+
+    this.loadingGroups.set(true);
+    this.gitlabApi.getAccessibleGroups(token)
+      .pipe(finalize(() => this.loadingGroups.set(false)))
+      .subscribe({
+        next: (groups) => this.availableGroups.set(groups),
+        error: () => this.availableGroups.set([])
+      });
+  }
+
+  loadProjectsForSelectedGroup(groupPath: string): void {
+    const token = this.token();
+    if (!token || !groupPath) {
+      this.availableProjects.set([]);
+      return;
+    }
+
+    const selectedGroup = this.availableGroups().find((group) => group.full_path === groupPath);
+    if (!selectedGroup) {
+      this.availableProjects.set([]);
+      return;
+    }
+
+    this.loadingProjects.set(true);
+    this.gitlabApi.getGroupProjects(selectedGroup.id, token)
+      .pipe(finalize(() => this.loadingProjects.set(false)))
+      .subscribe({
+        next: (projects) => this.availableProjects.set(projects),
+        error: () => this.availableProjects.set([])
+      });
+  }
+
   private loadProjectMonitor(target: ProjectTarget, token: string, previous?: ProjectMonitor) {
     return this.gitlabApi.getProject(target.group, target.project, token).pipe(
       switchMap((project) =>
         forkJoin({
           tags: this.gitlabApi.getLatestProductionTag(project.id, token),
           pipelines: this.gitlabApi.getLatestPipelines(project.id, token),
-          deployments: this.gitlabApi.getLatestSuccessfulProductionDeployments(project.id, token).pipe(
+          deployments: this.gitlabApi.getLatestSuccessfulDeployments(project.id, token, target.environment).pipe(
             catchError(() => of<GitLabDeployment[]>([]))
           )
         }).pipe(
@@ -341,7 +544,7 @@ export class AppComponent implements OnDestroy {
       return this.resolveRollbackTagBeforePipeline(tags, deployments, activePipeline);
     }
 
-    return this.resolveRollbackTagFromDeployments(tags, deployments) ?? this.resolveRollbackTag(tags);
+    return this.resolveRollbackTagFromDeployments(tags, deployments);
   }
 
   private resolvePipelineLog(
@@ -408,8 +611,7 @@ export class AppComponent implements OnDestroy {
       return Date.parse(deployment.finished_at) < pipelineStartedAt;
     });
 
-    return this.resolveRollbackTagFromDeployment(tags, deploymentBeforePipeline)
-      ?? this.resolveRollbackTag(tags, activePipeline);
+    return this.resolveRollbackTagFromDeployment(tags, deploymentBeforePipeline);
   }
 
   private resolveRollbackTagFromDeployment(
@@ -436,18 +638,6 @@ export class AppComponent implements OnDestroy {
     }
 
     return undefined;
-  }
-
-  private resolveRollbackTag(tags: GitLabTag[], activePipeline?: GitLabPipeline): GitLabTag | undefined {
-    const eligibleTags = activePipeline
-      ? tags.filter((tag) => !this.isTagFromPipeline(tag, activePipeline))
-      : tags;
-
-    return eligibleTags.find((tag) => PRODUCTIVE_TAG_PATTERN.test(tag.name)) ?? eligibleTags[0];
-  }
-
-  private isTagFromPipeline(tag: GitLabTag, pipeline: GitLabPipeline): boolean {
-    return tag.name === pipeline.ref || tag.target === pipeline.sha || tag.commit.id === pipeline.sha;
   }
 
   private resolveActivePipeline(pipelines: GitLabPipeline[]): GitLabPipeline | undefined {

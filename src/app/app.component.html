@@ -68,14 +68,14 @@
           <button
             type="button"
             class="inline-flex h-11 items-center gap-2 rounded-md border border-teal-200 bg-teal-50 px-4 text-sm font-semibold text-teal-800 shadow-sm transition hover:border-teal-300 hover:bg-teal-100 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-50 disabled:text-slate-400"
-            [disabled]="monitors().length === 0"
+            [disabled]="monitors().length === 0 || !canExportLog()"
             (click)="exportMarkdownLogs()"
           >
             <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" aria-hidden="true">
               <path d="M12 3v11m0 0 4-4m-4 4-4-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
               <path d="M5 15v3.5A2.5 2.5 0 0 0 7.5 21h9a2.5 2.5 0 0 0 2.5-2.5V15" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
             </svg>
-            Exportar Markdown
+            Exportar Log
           </button>
         </div>
       </div>
@@ -146,7 +146,7 @@
         </button>
       </section>
 
-      <section *ngIf="activePanel() === 'projects'" class="max-h-[calc(100vh-3rem)] w-full max-w-4xl overflow-y-auto rounded-lg border border-sky-100 bg-white p-5 shadow-2xl shadow-ink-950/25 sm:p-6">
+      <section *ngIf="activePanel() === 'projects'" class="max-h-[calc(100vh-3rem)] w-full max-w-4xl overflow-y-visible rounded-lg border border-sky-100 bg-white p-5 shadow-2xl shadow-ink-950/25 sm:p-6">
         <div class="flex items-start justify-between gap-4 border-b border-slate-200 pb-4">
         <div>
           <h2 class="text-xl font-extrabold text-ink-950">Projetos</h2>
@@ -159,29 +159,107 @@
         </button>
         </div>
 
-        <div class="mt-5 grid gap-4 lg:grid-cols-[1fr_1fr_auto] lg:items-end">
-        <label>
+        <div class="mt-5 grid gap-4 lg:grid-cols-[1fr_1fr_220px_auto] lg:items-end">
+        <label class="relative">
           <span class="text-sm font-semibold text-slate-700">Grupo</span>
-          <input
-            class="mt-2 h-12 w-full rounded-md border border-slate-300 bg-white px-3 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-100"
-            [ngModel]="form().group"
-            (ngModelChange)="updateForm('group', $event)"
-            placeholder="grupo/subgrupo"
-          >
+          <div #groupComboboxAnchor class="mt-2 flex h-12 overflow-hidden rounded-md border border-slate-300 bg-white focus-within:border-sky-500 focus-within:ring-2 focus-within:ring-sky-100">
+            <input
+              class="min-w-0 flex-1 border-0 px-3 text-sm outline-none"
+              role="combobox"
+              aria-autocomplete="list"
+              [attr.aria-expanded]="groupComboboxOpen()"
+              [ngModel]="form().group"
+              (focus)="openGroupCombobox()"
+              (ngModelChange)="updateForm('group', $event)"
+              placeholder="{{ loadingGroups() ? 'Carregando grupos...' : 'Digite para filtrar grupos' }}"
+            >
+            <button class="grid w-11 place-items-center border-l border-slate-200 text-slate-500 hover:bg-slate-50" type="button" (click)="toggleGroupCombobox()" aria-label="Abrir grupos">
+              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="m6 9 6 6 6-6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </button>
+          </div>
+          <div *ngIf="groupComboboxOpen()" class="fixed z-[60] overflow-y-auto rounded-md border border-slate-200 bg-white py-1 shadow-xl" [ngStyle]="groupDropdownStyle()">
+            <button
+              *ngFor="let group of filteredGroups()"
+              type="button"
+              class="flex w-full flex-col px-3 py-2 text-left text-sm hover:bg-sky-50"
+              (mousedown)="selectGroup(group); $event.preventDefault()"
+            >
+              <span class="font-semibold text-slate-800">{{ group.full_path }}</span>
+              <span class="text-xs text-slate-500">{{ group.name }}</span>
+            </button>
+            <p *ngIf="!loadingGroups() && filteredGroups().length === 0" class="px-3 py-2 text-sm text-slate-500">Nenhum grupo encontrado.</p>
+          </div>
+        </label>
+        <label class="relative">
+          <span class="text-sm font-semibold text-slate-700">Projeto</span>
+          <div #projectComboboxAnchor class="mt-2 flex h-12 overflow-hidden rounded-md border border-slate-300 bg-white focus-within:border-sky-500 focus-within:ring-2 focus-within:ring-sky-100">
+            <input
+              class="min-w-0 flex-1 border-0 px-3 text-sm outline-none disabled:bg-slate-50 disabled:text-slate-400"
+              role="combobox"
+              aria-autocomplete="list"
+              [attr.aria-expanded]="projectComboboxOpen()"
+              [ngModel]="form().project"
+              (focus)="openProjectCombobox()"
+              (ngModelChange)="updateForm('project', $event)"
+              [disabled]="!form().group"
+              placeholder="{{ loadingProjects() ? 'Carregando projetos...' : 'Digite para filtrar projetos' }}"
+            >
+            <button class="grid w-11 place-items-center border-l border-slate-200 text-slate-500 hover:bg-slate-50 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-300" type="button" [disabled]="!form().group" (click)="toggleProjectCombobox()" aria-label="Abrir projetos">
+              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="m6 9 6 6 6-6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </button>
+          </div>
+          <div *ngIf="projectComboboxOpen() && form().group" class="fixed z-[60] overflow-y-auto rounded-md border border-slate-200 bg-white py-1 shadow-xl" [ngStyle]="projectDropdownStyle()">
+            <button
+              *ngFor="let project of filteredProjects()"
+              type="button"
+              class="flex w-full flex-col px-3 py-2 text-left text-sm hover:bg-sky-50"
+              (mousedown)="selectProject(project); $event.preventDefault()"
+            >
+              <span class="font-semibold text-slate-800">{{ projectPathValue(project) }}</span>
+              <span class="text-xs text-slate-500">{{ project.path_with_namespace }}</span>
+            </button>
+            <p *ngIf="!loadingProjects() && filteredProjects().length === 0" class="px-3 py-2 text-sm text-slate-500">Nenhum projeto encontrado.</p>
+          </div>
         </label>
         <label>
-          <span class="text-sm font-semibold text-slate-700">Projeto</span>
-          <input
-            class="mt-2 h-12 w-full rounded-md border border-slate-300 bg-white px-3 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-100"
-            [ngModel]="form().project"
-            (ngModelChange)="updateForm('project', $event)"
-            placeholder="nome-do-projeto"
-          >
+          <span class="text-sm font-semibold text-slate-700">Ambiente</span>
+          <div #environmentComboboxAnchor class="mt-2 flex h-12 overflow-hidden rounded-md border border-slate-300 bg-white focus-within:border-sky-500 focus-within:ring-2 focus-within:ring-sky-100">
+            <input
+              class="min-w-0 flex-1 border-0 px-3 text-sm outline-none"
+              role="combobox"
+              aria-autocomplete="list"
+              [attr.aria-expanded]="environmentComboboxOpen()"
+              [ngModel]="form().environment"
+              (focus)="openEnvironmentCombobox()"
+              (ngModelChange)="updateForm('environment', $event)"
+              placeholder="Digite para filtrar ambientes"
+            >
+            <button class="grid w-11 place-items-center border-l border-slate-200 text-slate-500 hover:bg-slate-50" type="button" (click)="toggleEnvironmentCombobox()" aria-label="Abrir ambientes">
+              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="m6 9 6 6 6-6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </button>
+          </div>
+          <div *ngIf="environmentComboboxOpen()" class="fixed z-[60] overflow-y-auto rounded-md border border-slate-200 bg-white py-1 shadow-xl" [ngStyle]="environmentDropdownStyle()">
+            <button
+              *ngFor="let environment of filteredEnvironments()"
+              type="button"
+              class="flex w-full px-3 py-2 text-left text-sm font-semibold text-slate-800 hover:bg-sky-50"
+              (mousedown)="selectEnvironment(environment); $event.preventDefault()"
+            >
+              {{ environment }}
+            </button>
+            <p *ngIf="filteredEnvironments().length === 0" class="px-3 py-2 text-sm text-slate-500">Nenhum ambiente encontrado.</p>
+          </div>
         </label>
         <button
           type="button"
           class="inline-flex h-12 items-center justify-center gap-2 rounded-md bg-sky-600 px-4 text-sm font-bold text-white shadow-sm transition hover:bg-sky-700 disabled:cursor-not-allowed disabled:bg-slate-400"
-          [disabled]="!form().group || !form().project"
+            [disabled]="!form().group || !form().project || !form().environment"
           (click)="addProject()"
         >
           <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -192,10 +270,13 @@
         </div>
 
         <div class="mt-5 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-        <article *ngFor="let project of projects()" class="rounded-lg border border-slate-200 bg-slate-50 p-4">
+        <article *ngFor="let project of projects(); let index = index" class="rounded-lg border p-4" [ngClass]="projectPaletteClass(index)">
           <p class="truncate text-sm font-semibold text-slate-500">{{ project.group }}</p>
           <div class="mt-1 flex items-center justify-between gap-3">
-            <strong class="truncate text-base text-ink-950">{{ project.project }}</strong>
+            <div class="min-w-0">
+              <strong class="block truncate text-base text-ink-950">{{ project.project }}</strong>
+              <span class="mt-1 inline-flex rounded-md bg-white px-2 py-0.5 text-xs font-bold text-sky-700 ring-1 ring-sky-100">{{ project.environment }}</span>
+            </div>
             <button type="button" class="shrink-0 rounded-md p-2 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600" (click)="removeProject(project.id)" aria-label="Remover projeto">
               <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                 <path d="m6 6 12 12M18 6 6 18" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>
@@ -248,7 +329,7 @@
         </div>
       </div>
 
-      <div *ngIf="projects().length > 0" class="mt-5 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+      <div *ngIf="projects().length > 0" class="project-monitor-grid mt-5 grid gap-4">
         <article
           *ngFor="let monitor of monitors(); let index = index; trackBy: trackByTarget"
           class="project-card rounded-lg border p-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"
@@ -258,6 +339,7 @@
             <div class="min-w-0">
               <p class="truncate text-sm font-medium text-slate-500">{{ monitor.target.group }}</p>
               <h3 class="mt-1 truncate text-xl font-extrabold text-ink-950">{{ monitor.target.project }}</h3>
+              <span class="mt-2 inline-flex rounded-md bg-white/80 px-2 py-0.5 text-xs font-bold text-sky-700 ring-1 ring-white">{{ monitor.target.environment }}</span>
             </div>
             <span class="shrink-0 rounded-md px-2.5 py-1 text-xs font-bold ring-1" [ngClass]="statusClass(monitor)">
               {{ statusLabel(monitor) }}
@@ -267,7 +349,7 @@
           <div class="mt-5 grid gap-3 text-sm">
             <div class="rounded-md bg-white/70 p-3 ring-1 ring-white/80">
               <p class="font-semibold text-slate-500">Rollback</p>
-              <p class="mt-1 truncate text-base font-bold text-ink-950">{{ monitor.rollbackTag?.name ?? 'Tag não encontrada' }}</p>
+              <p class="mt-1 truncate text-base font-bold text-ink-950">{{ monitor.rollbackTag?.name ?? 'Nenhuma tag implantada no ambiente' }}</p>
               <p class="mt-1 truncate text-xs text-slate-500">{{ monitor.rollbackTag?.commit?.short_id ?? '-' }} {{ monitor.rollbackTag?.commit?.title ?? '' }}</p>
             </div>
 

@@ -84,6 +84,8 @@ function hydrateState(state: unknown, actionType: string): unknown {
     [dashboardFeatureKey]: {
       ...initialDashboardState,
       ...persistedState,
+      projects: normalizeProjects(persistedState.projects ?? []),
+      monitors: normalizeMonitors(persistedState.monitors ?? []),
       activePanel: persistedState.token ? persistedState.activePanel ?? null : 'configuration',
       loading: false,
       monitoring: false
@@ -120,4 +122,21 @@ function persistState(state?: DashboardState): void {
   };
 
   sessionStorage.setItem(STORAGE_KEY, JSON.stringify(persistedState));
+}
+
+function normalizeProjects(projects: ProjectTarget[]): ProjectTarget[] {
+  return projects.map((project) => ({
+    ...project,
+    environment: project.environment ?? 'production'
+  }));
+}
+
+function normalizeMonitors(monitors: ProjectMonitor[]): ProjectMonitor[] {
+  return monitors.map((monitor) => ({
+    ...monitor,
+    target: {
+      ...monitor.target,
+      environment: monitor.target.environment ?? 'production'
+    }
+  }));
 }

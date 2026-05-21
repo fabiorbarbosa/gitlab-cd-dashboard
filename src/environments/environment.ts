@@ -1,3 +1,4 @@
 export const environment = {
-  gitlabBaseUrl: 'https://gitlab.com'
+  gitlabBaseUrl: 'https://gitlab.com',
+  useGitLabMock: true
 };

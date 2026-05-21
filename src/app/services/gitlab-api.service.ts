@@ -1,8 +1,9 @@
 import { HttpClient, HttpHeaders, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import { Observable } from 'rxjs';
+import { Observable, delay, of, throwError } from 'rxjs';
 import { environment } from '../../environments/environment';
-import { GitLabDeployment, GitLabPipeline, GitLabProject, GitLabTag } from '../models/gitlab-dashboard.models';
+import { GitLabDeployment, GitLabEnvironment, GitLabGroup, GitLabPipeline, GitLabProject, GitLabTag } from '../models/gitlab-dashboard.models';
+import { mockDeploymentsByProjectId, mockGroups, mockPipelinesByProjectId, mockProjects, mockTagsByProjectId } from './gitlab-api.mock';
 
 @Injectable({ providedIn: 'root' })
 export class GitlabApiService {
@@ -10,17 +11,65 @@ export class GitlabApiService {
   private readonly apiUrl = `${environment.gitlabBaseUrl.replace(/\/$/, '')}/api/v4`;
 
   getProject(group: string, project: string, token: string): Observable<GitLabProject> {
+    if (environment.useGitLabMock) {
+      const fullPath = `${group}/${project}`;
+      const mockProject = mockProjects.find((item) => item.path_with_namespace === fullPath);
+      return mockProject ? this.mockResponse(mockProject) : throwError(() => ({ status: 404 }));
+    }
+
     const encodedPath = encodeURIComponent(`${group}/${project}`);
     return this.http.get<GitLabProject>(`${this.apiUrl}/projects/${encodedPath}`, {
       headers: this.createHeaders(token)
     });
   }
 
+  getAccessibleGroups(token: string): Observable<GitLabGroup[]> {
+    if (environment.useGitLabMock) {
+      return this.mockResponse(mockGroups);
+    }
+
+    const params = new HttpParams()
+      .set('order_by', 'name')
+      .set('sort', 'asc')
+      .set('per_page', '100');
+
+    return this.http.get<GitLabGroup[]>(`${this.apiUrl}/groups`, {
+      headers: this.createHeaders(token),
+      params
+    });
+  }
+
+  getGroupProjects(groupId: number, token: string): Observable<GitLabProject[]> {
+    if (environment.useGitLabMock) {
+      const selectedGroup = mockGroups.find((group) => group.id === groupId);
+      const projects = selectedGroup
+        ? mockProjects.filter((project) => project.path_with_namespace.startsWith(`${selectedGroup.full_path}/`))
+        : [];
+
+      return this.mockResponse(projects);
+    }
+
+    const params = new HttpParams()
+      .set('include_subgroups', 'true')
+      .set('order_by', 'name')
+      .set('sort', 'asc')
+      .set('per_page', '100');
+
+    return this.http.get<GitLabProject[]>(`${this.apiUrl}/groups/${groupId}/projects`, {
+      headers: this.createHeaders(token),
+      params
+    });
+  }
+
   getLatestProductionTag(projectId: number, token: string): Observable<GitLabTag[]> {
+    if (environment.useGitLabMock) {
+      return this.mockResponse(mockTagsByProjectId[projectId] ?? []);
+    }
+
     const params = new HttpParams()
       .set('order_by', 'updated')
       .set('sort', 'desc')
-      .set('per_page', '20');
+      .set('per_page', '100');
 
     return this.http.get<GitLabTag[]>(`${this.apiUrl}/projects/${projectId}/repository/tags`, {
       headers: this.createHeaders(token),
@@ -29,6 +78,10 @@ export class GitlabApiService {
   }
 
   getLatestPipelines(projectId: number, token: string): Observable<GitLabPipeline[]> {
+    if (environment.useGitLabMock) {
+      return this.mockResponse(mockPipelinesByProjectId[projectId] ?? []);
+    }
+
     const params = new HttpParams()
       .set('order_by', 'updated_at')
       .set('sort', 'desc')
@@ -40,9 +93,17 @@ export class GitlabApiService {
     });
   }
 
-  getLatestSuccessfulProductionDeployments(projectId: number, token: string): Observable<GitLabDeployment[]> {
+  getLatestSuccessfulDeployments(projectId: number, token: string, targetEnvironment: GitLabEnvironment): Observable<GitLabDeployment[]> {
+    if (environment.useGitLabMock) {
+      const deployments = (mockDeploymentsByProjectId[projectId] ?? [])
+        .filter((deployment) => deployment.environment.name === targetEnvironment && deployment.status === 'success')
+        .sort((left, right) => Date.parse(right.finished_at ?? '') - Date.parse(left.finished_at ?? ''));
+
+      return this.mockResponse(deployments);
+    }
+
     const params = new HttpParams()
-      .set('environment', 'production')
+      .set('environment', targetEnvironment)
       .set('status', 'success')
       .set('order_by', 'finished_at')
       .set('sort', 'desc')
@@ -58,5 +119,9 @@ export class GitlabApiService {
     return new HttpHeaders({
       'PRIVATE-TOKEN': token
     });
+  }
+
+  private mockResponse<T>(value: T): Observable<T> {
+    return of(value).pipe(delay(250));
   }
 }

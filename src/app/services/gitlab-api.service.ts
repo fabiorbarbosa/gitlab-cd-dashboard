@@ -2,8 +2,8 @@ import { HttpClient, HttpHeaders, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable, delay, of, throwError } from 'rxjs';
 import { environment } from '../../environments/environment';
-import { GitLabDeployment, GitLabEnvironment, GitLabGroup, GitLabPipeline, GitLabProject, GitLabTag } from '../models/gitlab-dashboard.models';
-import { mockDeploymentsByProjectId, mockGroups, mockPipelinesByProjectId, mockProjects, mockTagsByProjectId } from './gitlab-api.mock';
+import { GitLabCommitRef, GitLabDeployment, GitLabEnvironment, GitLabGroup, GitLabJob, GitLabPipeline, GitLabProject, GitLabTag } from '../models/gitlab-dashboard.models';
+import { mockCommitRefsBySha, mockDeploymentsByProjectId, mockGroups, mockJobsByPipelineId, mockPipelinesByProjectId, mockProjects, mockTagsByProjectId } from './gitlab-api.mock';
 
 @Injectable({ providedIn: 'root' })
 export class GitlabApiService {
@@ -96,6 +96,52 @@ export class GitlabApiService {
       .set('per_page', '10');
 
     return this.http.get<GitLabPipeline[]>(`${this.apiUrl}/projects/${projectId}/pipelines`, {
+      headers: this.createHeaders(token),
+      params
+    });
+  }
+
+  getPipelinesByRef(projectId: number, token: string, ref: string): Observable<GitLabPipeline[]> {
+    if (environment.useGitLabMock) {
+      return this.mockResponse((mockPipelinesByProjectId[projectId] ?? []).filter((pipeline) => pipeline.ref === ref));
+    }
+
+    const params = new HttpParams()
+      .set('ref', ref)
+      .set('order_by', 'updated_at')
+      .set('sort', 'desc')
+      .set('per_page', '10');
+
+    return this.http.get<GitLabPipeline[]>(`${this.apiUrl}/projects/${projectId}/pipelines`, {
+      headers: this.createHeaders(token),
+      params
+    });
+  }
+
+  getPipelineJobs(projectId: number, pipelineId: number, token: string): Observable<GitLabJob[]> {
+    if (environment.useGitLabMock) {
+      return this.mockResponse(mockJobsByPipelineId[pipelineId] ?? []);
+    }
+
+    const params = new HttpParams()
+      .set('include_retried', 'true')
+      .set('per_page', '100');
+
+    return this.http.get<GitLabJob[]>(`${this.apiUrl}/projects/${projectId}/pipelines/${pipelineId}/jobs`, {
+      headers: this.createHeaders(token),
+      params
+    });
+  }
+
+  getCommitRefs(projectId: number, sha: string, token: string): Observable<GitLabCommitRef[]> {
+    if (environment.useGitLabMock) {
+      return this.mockResponse(mockCommitRefsBySha[sha] ?? []);
+    }
+
+    const params = new HttpParams()
+      .set('type', 'branch');
+
+    return this.http.get<GitLabCommitRef[]>(`${this.apiUrl}/projects/${projectId}/repository/commits/${sha}/refs`, {
       headers: this.createHeaders(token),
       params
     });

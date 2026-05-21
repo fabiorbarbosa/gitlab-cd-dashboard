@@ -11,6 +11,7 @@
             type="button"
             class="inline-flex h-11 items-center gap-2 rounded-md border px-3 text-sm font-bold transition"
             [ngClass]="panelButtonClass('configuration')"
+            [disabled]="monitoring()"
             (click)="openPanel('configuration')"
           >
             <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -24,6 +25,7 @@
             type="button"
             class="inline-flex h-11 items-center gap-2 rounded-md border px-3 text-sm font-bold transition"
             [ngClass]="panelButtonClass('projects')"
+            [disabled]="monitoring()"
             (click)="openPanel('projects')"
           >
             <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -367,6 +369,9 @@
               </a>
               <p *ngIf="!displayPipeline(monitor)" class="mt-1 text-base font-bold text-ink-950">
                 {{ monitor.lastPipelineId ? ('Último #' + monitor.lastPipelineId) : 'Sem pipeline recente' }}
+              </p>
+              <p class="mt-1 truncate text-xs font-semibold text-slate-600">
+                Job deploy: {{ monitor.latestDeployJob?.name ?? 'não encontrado' }} {{ monitor.latestDeployJob?.status ? '(' + monitor.latestDeployJob?.status + ')' : '' }}
               </p>
               <p class="mt-1 text-xs font-medium text-slate-500">
                 Log: {{ monitor.pipelineLog?.length ?? 0 }} pipeline(s)

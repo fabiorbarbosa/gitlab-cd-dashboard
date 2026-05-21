@@ -45,15 +45,18 @@ O app consulta a API do GitLab para:
 - Projeto por path: `/api/v4/projects/:group%2F:project`
 - Tags: `/api/v4/projects/:id/repository/tags`
 - Pipelines: `/api/v4/projects/:id/pipelines`
+- Pipelines por tag/ref: `/api/v4/projects/:id/pipelines?ref=:tag`
+- Jobs do pipeline: `/api/v4/projects/:id/pipelines/:pipeline_id/jobs`
+- Branches que contêm o commit da tag: `/api/v4/projects/:id/repository/commits/:sha/refs?type=branch`
 - Deployments por ambiente: `/api/v4/projects/:id/deployments?environment=:environment`
 
-Quando um novo pipeline/deploy é detectado, o card do projeto é atualizado e sinalizado com pulse. Se o deploy estiver em andamento, o pulse permanece até o deploy sair de estado ativo.
+Quando um novo job de deploy do ambiente é detectado, o card do projeto é atualizado e sinalizado com pulse. Se o job de deploy estiver em andamento, o pulse permanece até o job sair de estado ativo.
 
 ## Rollback
 
-A tag de rollback é calculada somente a partir de uma tag associada ao último deployment bem-sucedido no ambiente selecionado, anterior ao pipeline ativo. Durante re-deploys na mesma janela de publicação, a tag fica congelada para não trocar para uma tag gerada durante a publicação.
+A tag de rollback é calculada somente a partir da última tag cujo pipeline tenha um job no stage `deploy` com `status=success` para o ambiente selecionado, anterior ao deploy ativo, e cujo commit esteja contido na branch `master`. Durante re-deploys na mesma janela de publicação, a tag fica congelada para não trocar para uma tag gerada durante a publicação.
 
-Se não houver tag associada a um deployment bem-sucedido naquele ambiente, o dashboard não exibe rollback por fallback de nome de tag. Isso evita usar a tag do pipeline em andamento como rollback.
+Se não houver tag com job de deploy bem-sucedido naquele ambiente e merge na `master`, o dashboard não exibe rollback por fallback de nome de tag. Isso evita usar a tag do pipeline em andamento como rollback.
 
 ## Logs
 

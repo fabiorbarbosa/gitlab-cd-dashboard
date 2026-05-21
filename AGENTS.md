@@ -30,8 +30,9 @@ Use `./node_modules/.bin/ng build` para validação local quando o gerenciador d
 - Projetos devem ser cadastrados com grupo, projeto e ambiente.
 - Grupo e projeto devem ser selecionáveis por combobox pesquisável; grupos vêm da API e projetos dependem do grupo selecionado.
 - Ambientes suportados: `production`, `homologation`, `development`.
-- Não trocar a tag de rollback durante um deploy ou re-deploy ativo; ela deve permanecer como a última tag implantada com sucesso no ambiente configurado antes da publicação.
-- Não usar fallback por nome de tag para rollback. A tag deve estar associada a um deployment bem-sucedido no ambiente do projeto.
+- Não trocar a tag de rollback durante um deploy ou re-deploy ativo; ela deve permanecer como a última tag cujo pipeline teve job `deploy` com sucesso no ambiente configurado antes da publicação e cujo commit esteja na branch `master`.
+- Não usar fallback por nome de tag para rollback. A tag deve estar associada a um job de deploy bem-sucedido no ambiente do projeto e merge na `master`.
+- Monitoramento de publicação deve usar o job do stage `deploy` no ambiente, não o status geral do pipeline.
 - O monitoramento deve continuar após um deploy finalizar e detectar novos pipelines.
 - O log por projeto deve ser preservado no store/sessionStorage e exportável em Markdown.
 

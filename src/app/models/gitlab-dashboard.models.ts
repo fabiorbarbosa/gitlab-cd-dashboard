@@ -48,6 +48,11 @@ export interface GitLabTag {
   } | null;
 }
 
+export interface GitLabCommitRef {
+  type: 'branch' | 'tag' | string;
+  name: string;
+}
+
 export interface GitLabPipeline {
   id: number;
   iid: number;
@@ -59,6 +64,30 @@ export interface GitLabPipeline {
   web_url: string;
   created_at: string;
   updated_at: string;
+}
+
+export interface GitLabJob {
+  id: number;
+  name: string;
+  stage: string;
+  status: string;
+  ref: string;
+  tag: boolean;
+  web_url: string;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+  commit: {
+    id: string;
+    short_id: string;
+    title: string;
+  };
+  pipeline: {
+    id: number;
+  };
+  environment?: {
+    name: string;
+  } | null;
 }
 
 export interface GitLabDeployment {
@@ -79,11 +108,17 @@ export interface GitLabDeployment {
 export interface PipelineLogEntry {
   pipelineId: number;
   pipelineIid: number;
+  jobId?: number;
+  jobName?: string;
+  jobStage?: string;
+  jobStatus?: string;
+  environment?: GitLabEnvironment;
   status: string;
   ref: string;
   sha: string;
   source: string;
   webUrl: string;
+  jobWebUrl?: string;
   createdAt: string;
   updatedAt: string;
   detectedAt: string;
@@ -95,7 +130,9 @@ export interface ProjectMonitor {
   project?: GitLabProject;
   rollbackTag?: GitLabTag;
   activePipeline?: GitLabPipeline;
+  activeDeployJob?: GitLabJob;
   latestPipeline?: GitLabPipeline;
+  latestDeployJob?: GitLabJob;
   lastPipelineId?: number;
   newPipelineDetectedAt?: string;
   pipelineLog?: PipelineLogEntry[];

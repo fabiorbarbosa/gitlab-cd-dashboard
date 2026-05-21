@@ -4,12 +4,13 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { Store } from '@ngrx/store';
 import { forkJoin, interval, of, Subscription } from 'rxjs';
-import { catchError, finalize, switchMap, tap } from 'rxjs/operators';
+import { catchError, finalize, map, switchMap, tap } from 'rxjs/operators';
 import {
   DashboardPanel,
   GitLabDeployment,
   GitLabEnvironment,
   GitLabGroup,
+  GitLabJob,
   GitLabPipeline,
   GitLabProject,
   GitLabTag,
@@ -34,7 +35,14 @@ import {
 } from './store/dashboard.selectors';
 
 const ACTIVE_DEPLOY_STATUSES = new Set(['created', 'waiting_for_resource', 'preparing', 'pending', 'running']);
-const FAILED_STATUSES = new Set(['failed', 'canceled', 'skipped']);
+const FAILED_STATUSES = new Set(['failed', 'canceled']);
+const SUCCESS_STATUSES = new Set(['success']);
+const ROLLBACK_REQUIRED_BRANCH = 'master';
+
+interface DeployJobSnapshot {
+  pipeline: GitLabPipeline;
+  job: GitLabJob;
+}
 
 @Component({
   selector: 'app-root',
@@ -192,6 +200,10 @@ export class AppComponent implements OnDestroy {
   }
 
   openPanel(panel: Exclude<DashboardPanel, null>): void {
+    if (this.monitoring()) {
+      return;
+    }
+
     this.store.dispatch(DashboardActions.openPanel({ panel }));
     if (panel === 'projects') {
       this.loadGroups();
@@ -243,6 +255,8 @@ export class AppComponent implements OnDestroy {
               rollbackTag: previousById.get(target.id)?.rollbackTag,
               latestPipeline: previousById.get(target.id)?.latestPipeline,
               activePipeline: previousById.get(target.id)?.activePipeline,
+              latestDeployJob: previousById.get(target.id)?.latestDeployJob,
+              activeDeployJob: previousById.get(target.id)?.activeDeployJob,
               lastCheckedAt: new Date(),
               lastPipelineId: previousById.get(target.id)?.lastPipelineId,
               newPipelineDetectedAt: previousById.get(target.id)?.newPipelineDetectedAt,
@@ -431,15 +445,15 @@ export class AppComponent implements OnDestroy {
       lines.push(`- Última verificação: ${monitor.lastCheckedAt ? new Date(monitor.lastCheckedAt).toISOString() : 'não executada'}`);
       lines.push(`- Tag para rollback: ${monitor.rollbackTag?.name ?? 'não identificada'}`);
       lines.push('');
-      lines.push('| Pipeline | Status | Ref | SHA | Origem | Criado em | Detectado em | URL |');
-      lines.push('| --- | --- | --- | --- | --- | --- | --- | --- |');
+      lines.push('| Pipeline | Job deploy | Ambiente | Status deploy | Ref | SHA | Criado em | Detectado em | URL |');
+      lines.push('| --- | --- | --- | --- | --- | --- | --- | --- | --- |');
 
       const log = monitor.pipelineLog ?? [];
       if (log.length === 0) {
-        lines.push('| - | - | - | - | - | - | - | - |');
+        lines.push('| - | - | - | - | - | - | - | - | - |');
       } else {
         for (const entry of log) {
-          lines.push(`| #${entry.pipelineIid} | ${entry.status} | ${entry.ref} | ${entry.sha.slice(0, 8)} | ${entry.source} | ${entry.createdAt} | ${entry.detectedAt} | ${entry.webUrl} |`);
+          lines.push(`| #${entry.pipelineIid} | ${entry.jobName ?? '-'} | ${entry.environment ?? '-'} | ${entry.jobStatus ?? entry.status} | ${entry.ref} | ${entry.sha.slice(0, 8)} | ${entry.createdAt} | ${entry.detectedAt} | ${entry.jobWebUrl ?? entry.webUrl} |`);
         }
       }
 
@@ -456,6 +470,10 @@ export class AppComponent implements OnDestroy {
   }
 
   panelButtonClass(panel: Exclude<DashboardPanel, null>): string {
+    if (this.monitoring()) {
+      return 'cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400 shadow-none';
+    }
+
     return this.activePanel() === panel
       ? 'border-teal-500 bg-teal-600 text-white shadow-lg shadow-teal-900/10'
       : 'border-slate-200 bg-white/90 text-slate-700 shadow-sm hover:border-teal-300 hover:bg-teal-50 hover:text-teal-800';
@@ -533,55 +551,74 @@ export class AppComponent implements OnDestroy {
       switchMap((project) =>
         forkJoin({
           tags: this.gitlabApi.getLatestProductionTag(project.id, token),
-          pipelines: this.gitlabApi.getLatestPipelines(project.id, token),
-          deployments: this.gitlabApi.getLatestSuccessfulDeployments(project.id, token, target.environment).pipe(
-            catchError(() => of<GitLabDeployment[]>([]))
-          )
+          pipelines: this.gitlabApi.getLatestPipelines(project.id, token)
         }).pipe(
-          switchMap(({ tags, pipelines, deployments }) => {
-            const activePipeline = this.resolveActivePipeline(pipelines);
-            const latestPipeline = pipelines[0];
-            const pipelineChanged = Boolean(latestPipeline && latestPipeline.id !== previous?.lastPipelineId);
-            const monitor: ProjectMonitor = {
-              target,
-              project,
-              rollbackTag: this.resolveRollbackTagForMonitor(tags, deployments, activePipeline, previous),
-              activePipeline,
-              latestPipeline,
-              lastPipelineId: latestPipeline?.id ?? previous?.lastPipelineId,
-              newPipelineDetectedAt: pipelineChanged ? new Date().toISOString() : undefined,
-              pipelineLog: this.resolvePipelineLog(previous?.pipelineLog, latestPipeline, pipelineChanged),
-              state: activePipeline ? 'deploying' : this.resolvePipelineState(latestPipeline),
-              lastCheckedAt: new Date()
-            };
+          switchMap(({ tags, pipelines }) =>
+            this.resolveDeployJobSnapshots(project.id, token, pipelines, target.environment).pipe(
+              switchMap((snapshots) => {
+                const deploySnapshot = this.resolveCurrentDeploySnapshot(snapshots);
+                const activeDeploySnapshot = deploySnapshot && ACTIVE_DEPLOY_STATUSES.has(deploySnapshot.job.status) ? deploySnapshot : undefined;
+                return this.resolveRollbackTagForMonitor(project.id, token, tags, target.environment, deploySnapshot, activeDeploySnapshot, previous).pipe(
+                  map((rollbackTag) => {
+                    const latestPipeline = deploySnapshot?.pipeline ?? pipelines[0];
+                    const latestDeployJob = deploySnapshot?.job;
+                    const activePipeline = activeDeploySnapshot?.pipeline;
+                    const activeDeployJob = activeDeploySnapshot?.job;
+                    const pipelineChanged = Boolean(latestPipeline && latestPipeline.id !== previous?.lastPipelineId);
+                    const monitor: ProjectMonitor = {
+                      target,
+                      project,
+                      rollbackTag,
+                      activePipeline,
+                      activeDeployJob,
+                      latestPipeline,
+                      latestDeployJob,
+                      lastPipelineId: latestPipeline?.id ?? previous?.lastPipelineId,
+                      newPipelineDetectedAt: pipelineChanged ? new Date().toISOString() : undefined,
+                      pipelineLog: this.resolvePipelineLog(previous?.pipelineLog, latestPipeline, latestDeployJob, target.environment, pipelineChanged),
+                      state: this.resolveDeployState(latestDeployJob),
+                      lastCheckedAt: new Date()
+                    };
 
-            return of(monitor);
-          })
+                    return monitor;
+                  })
+                );
+              })
+            )
+          )
         )
       )
     );
   }
 
   private resolveRollbackTagForMonitor(
+    projectId: number,
+    token: string,
     tags: GitLabTag[],
-    deployments: GitLabDeployment[],
-    activePipeline?: GitLabPipeline,
+    targetEnvironment: GitLabEnvironment,
+    currentDeploySnapshot?: DeployJobSnapshot,
+    activeDeploySnapshot?: DeployJobSnapshot,
     previous?: ProjectMonitor
-  ): GitLabTag | undefined {
-    if (activePipeline && previous?.state === 'deploying' && previous.rollbackTag) {
-      return previous.rollbackTag;
+  ) {
+    if (activeDeploySnapshot && previous?.state === 'deploying' && previous.rollbackTag) {
+      return of(previous.rollbackTag);
     }
 
-    if (activePipeline) {
-      return this.resolveRollbackTagBeforePipeline(tags, deployments, activePipeline);
-    }
-
-    return this.resolveRollbackTagFromDeployments(tags, deployments);
+    return this.resolveRollbackTagFromDeployJobs(
+      projectId,
+      token,
+      tags,
+      targetEnvironment,
+      activeDeploySnapshot?.job,
+      currentDeploySnapshot
+    );
   }
 
   private resolvePipelineLog(
     previousLog: PipelineLogEntry[] | undefined,
     latestPipeline: GitLabPipeline | undefined,
+    latestDeployJob: GitLabJob | undefined,
+    targetEnvironment: GitLabEnvironment,
     pipelineChanged: boolean
   ): PipelineLogEntry[] {
     const log = previousLog ?? [];
@@ -591,97 +628,177 @@ export class AppComponent implements OnDestroy {
 
     const existingIndex = log.findIndex((entry) => entry.pipelineId === latestPipeline.id);
     if (existingIndex >= 0) {
-      return log.map((entry, index) => index === existingIndex ? this.updatePipelineLogEntry(entry, latestPipeline) : entry);
+      return log.map((entry, index) => index === existingIndex ? this.updatePipelineLogEntry(entry, latestPipeline, latestDeployJob, targetEnvironment) : entry);
     }
 
     if (!pipelineChanged) {
       return log;
     }
 
-    return [this.createPipelineLogEntry(latestPipeline), ...log].slice(0, 200);
+    return [this.createPipelineLogEntry(latestPipeline, latestDeployJob, targetEnvironment), ...log].slice(0, 200);
   }
 
-  private createPipelineLogEntry(pipeline: GitLabPipeline): PipelineLogEntry {
+  private createPipelineLogEntry(pipeline: GitLabPipeline, deployJob: GitLabJob | undefined, targetEnvironment: GitLabEnvironment): PipelineLogEntry {
     return {
       pipelineId: pipeline.id,
       pipelineIid: pipeline.iid,
-      status: pipeline.status,
+      jobId: deployJob?.id,
+      jobName: deployJob?.name,
+      jobStage: deployJob?.stage,
+      jobStatus: deployJob?.status,
+      environment: targetEnvironment,
+      status: deployJob?.status ?? pipeline.status,
       ref: pipeline.ref,
       sha: pipeline.sha,
       source: pipeline.source,
       webUrl: pipeline.web_url,
+      jobWebUrl: deployJob?.web_url,
       createdAt: pipeline.created_at,
       updatedAt: pipeline.updated_at,
       detectedAt: new Date().toISOString()
     };
   }
 
-  private updatePipelineLogEntry(entry: PipelineLogEntry, pipeline: GitLabPipeline): PipelineLogEntry {
+  private updatePipelineLogEntry(entry: PipelineLogEntry, pipeline: GitLabPipeline, deployJob: GitLabJob | undefined, targetEnvironment: GitLabEnvironment): PipelineLogEntry {
     return {
       ...entry,
-      status: pipeline.status,
+      jobId: deployJob?.id ?? entry.jobId,
+      jobName: deployJob?.name ?? entry.jobName,
+      jobStage: deployJob?.stage ?? entry.jobStage,
+      jobStatus: deployJob?.status ?? entry.jobStatus,
+      environment: targetEnvironment,
+      status: deployJob?.status ?? pipeline.status,
       ref: pipeline.ref,
       sha: pipeline.sha,
       source: pipeline.source,
       webUrl: pipeline.web_url,
+      jobWebUrl: deployJob?.web_url ?? entry.jobWebUrl,
       createdAt: pipeline.created_at,
       updatedAt: pipeline.updated_at
     };
   }
 
-  private resolveRollbackTagBeforePipeline(
-    tags: GitLabTag[],
-    deployments: GitLabDeployment[],
-    activePipeline: GitLabPipeline
-  ): GitLabTag | undefined {
-    const pipelineStartedAt = Date.parse(activePipeline.created_at);
-    const deploymentBeforePipeline = deployments.find((deployment) => {
-      if (!deployment.finished_at) {
-        return false;
-      }
-
-      return Date.parse(deployment.finished_at) < pipelineStartedAt;
-    });
-
-    return this.resolveRollbackTagFromDeployment(tags, deploymentBeforePipeline);
-  }
-
-  private resolveRollbackTagFromDeployment(
-    tags: GitLabTag[],
-    deployment?: GitLabDeployment
-  ): GitLabTag | undefined {
-    if (!deployment) {
-      return undefined;
+  private resolveDeployJobSnapshots(
+    projectId: number,
+    token: string,
+    pipelines: GitLabPipeline[],
+    targetEnvironment: GitLabEnvironment
+  ) {
+    if (pipelines.length === 0) {
+      return of<DeployJobSnapshot[]>([]);
     }
 
-    return tags.find((tag) => tag.name === deployment.ref)
-      ?? tags.find((tag) => tag.target === deployment.sha || tag.commit.id === deployment.sha);
+    return forkJoin(
+      pipelines.map((pipeline) =>
+        this.gitlabApi.getPipelineJobs(projectId, pipeline.id, token).pipe(
+          catchError(() => of<GitLabJob[]>([])),
+          map((jobs) => ({
+            pipeline,
+            job: this.resolveDeployJobForEnvironment(jobs, targetEnvironment)
+          }))
+        )
+      )
+    ).pipe(
+      map((snapshots) =>
+        snapshots.filter((snapshot): snapshot is DeployJobSnapshot => Boolean(snapshot.job))
+      )
+    );
   }
 
-  private resolveRollbackTagFromDeployments(
+  private resolveCurrentDeploySnapshot(snapshots: DeployJobSnapshot[]): DeployJobSnapshot | undefined {
+    return snapshots.find((snapshot) => ACTIVE_DEPLOY_STATUSES.has(snapshot.job.status)) ?? snapshots[0];
+  }
+
+  private resolveRollbackTagFromDeployJobs(
+    projectId: number,
+    token: string,
     tags: GitLabTag[],
-    deployments: GitLabDeployment[]
-  ): GitLabTag | undefined {
-    for (const deployment of deployments) {
-      const tag = this.resolveRollbackTagFromDeployment(tags, deployment);
-      if (tag) {
-        return tag;
-      }
+    targetEnvironment: GitLabEnvironment,
+    activeDeployJob?: GitLabJob,
+    currentDeploySnapshot?: DeployJobSnapshot
+  ) {
+    const candidateTags = tags
+      .filter((tag) => !this.isCurrentDeployTag(tag, currentDeploySnapshot))
+      .slice(0, 30);
+    if (candidateTags.length === 0) {
+      return of(undefined);
     }
 
-    return undefined;
+    return forkJoin(
+      candidateTags.map((tag) =>
+        forkJoin({
+          snapshots: this.gitlabApi.getPipelinesByRef(projectId, token, tag.name).pipe(
+            catchError(() => of<GitLabPipeline[]>([])),
+            switchMap((pipelines) => this.resolveDeployJobSnapshots(projectId, token, pipelines, targetEnvironment))
+          ),
+          commitRefs: this.gitlabApi.getCommitRefs(projectId, tag.commit.id, token).pipe(
+            catchError(() => of([]))
+          )
+        }).pipe(
+          map(({ snapshots, commitRefs }) => {
+            const hasSuccessfulDeploy = snapshots.some((snapshot) =>
+              SUCCESS_STATUSES.has(snapshot.job.status) && this.isBeforeActiveDeploy(snapshot.job, activeDeployJob)
+            );
+            const isMergedToMaster = commitRefs.some((ref) => ref.type === 'branch' && ref.name === ROLLBACK_REQUIRED_BRANCH);
+
+            return {
+              tag,
+              hasSuccessfulDeploy: hasSuccessfulDeploy && isMergedToMaster
+            };
+          })
+        )
+      )
+    ).pipe(
+      map((results) => results.find((result) => result.hasSuccessfulDeploy)?.tag)
+    );
   }
 
-  private resolveActivePipeline(pipelines: GitLabPipeline[]): GitLabPipeline | undefined {
-    return pipelines.find((pipeline) => ACTIVE_DEPLOY_STATUSES.has(pipeline.status));
+  private isCurrentDeployTag(tag: GitLabTag, currentDeploySnapshot?: DeployJobSnapshot): boolean {
+    if (!currentDeploySnapshot) {
+      return false;
+    }
+
+    return tag.name === currentDeploySnapshot.pipeline.ref
+      || tag.name === currentDeploySnapshot.job.ref
+      || tag.target === currentDeploySnapshot.pipeline.sha
+      || tag.commit.id === currentDeploySnapshot.pipeline.sha
+      || tag.commit.id === currentDeploySnapshot.job.commit.id;
   }
 
-  private resolvePipelineState(pipeline?: GitLabPipeline): ProjectMonitor['state'] {
-    if (!pipeline) {
+  private resolveDeployJobForEnvironment(jobs: GitLabJob[], targetEnvironment: GitLabEnvironment): GitLabJob | undefined {
+    return jobs.find((job) =>
+      job.stage === 'deploy' && this.isJobForEnvironment(job, targetEnvironment)
+    );
+  }
+
+  private isJobForEnvironment(job: GitLabJob, targetEnvironment: GitLabEnvironment): boolean {
+    if (job.environment?.name) {
+      return job.environment.name === targetEnvironment;
+    }
+
+    return job.name.toLowerCase().includes(targetEnvironment.toLowerCase());
+  }
+
+  private isBeforeActiveDeploy(job: GitLabJob, activeDeployJob?: GitLabJob): boolean {
+    if (!activeDeployJob) {
+      return true;
+    }
+
+    const activeStartedAt = Date.parse(activeDeployJob.started_at ?? activeDeployJob.created_at);
+    const finishedAt = job.finished_at ? Date.parse(job.finished_at) : Number.NaN;
+    return Number.isFinite(finishedAt) && finishedAt < activeStartedAt;
+  }
+
+  private resolveDeployState(job?: GitLabJob): ProjectMonitor['state'] {
+    if (!job) {
       return 'idle';
     }
 
-    if (FAILED_STATUSES.has(pipeline.status)) {
+    if (ACTIVE_DEPLOY_STATUSES.has(job.status)) {
+      return 'deploying';
+    }
+
+    if (FAILED_STATUSES.has(job.status)) {
       return 'failed';
     }
 

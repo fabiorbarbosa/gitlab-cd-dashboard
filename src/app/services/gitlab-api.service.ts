@@ -39,21 +39,29 @@ export class GitlabApiService {
     });
   }
 
-  getGroupProjects(groupId: number, token: string): Observable<GitLabProject[]> {
+  getGroupProjects(groupId: number, token: string, searchTerm = ''): Observable<GitLabProject[]> {
     if (environment.useGitLabMock) {
       const selectedGroup = mockGroups.find((group) => group.id === groupId);
       const projects = selectedGroup
         ? mockProjects.filter((project) => project.path_with_namespace.startsWith(`${selectedGroup.full_path}/`))
         : [];
+      const query = searchTerm.toLowerCase();
+      const filteredProjects = query
+        ? projects.filter((project) => project.name.toLowerCase().includes(query) || project.path.toLowerCase().includes(query) || project.path_with_namespace.toLowerCase().includes(query))
+        : projects;
 
-      return this.mockResponse(projects);
+      return this.mockResponse(filteredProjects.slice(0, 20));
     }
 
-    const params = new HttpParams()
+    let params = new HttpParams()
       .set('include_subgroups', 'true')
-      .set('order_by', 'name')
-      .set('sort', 'asc')
-      .set('per_page', '100');
+      .set('order_by', 'last_activity_at')
+      .set('sort', 'desc')
+      .set('per_page', '20');
+
+    if (searchTerm) {
+      params = params.set('search', searchTerm);
+    }
 
     return this.http.get<GitLabProject[]>(`${this.apiUrl}/groups/${groupId}/projects`, {
       headers: this.createHeaders(token),

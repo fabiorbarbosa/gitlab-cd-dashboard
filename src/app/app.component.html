@@ -222,6 +222,7 @@
               <span class="font-semibold text-slate-800">{{ projectPathValue(project) }}</span>
               <span class="text-xs text-slate-500">{{ project.path_with_namespace }}</span>
             </button>
+            <p *ngIf="loadingProjects() && filteredProjects().length === 0" class="px-3 py-2 text-sm text-slate-500">Buscando projetos...</p>
             <p *ngIf="!loadingProjects() && filteredProjects().length === 0" class="px-3 py-2 text-sm text-slate-500">Nenhum projeto encontrado.</p>
           </div>
         </label>

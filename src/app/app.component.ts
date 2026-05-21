@@ -48,6 +48,7 @@ export class AppComponent implements OnDestroy {
   private readonly store = inject(Store);
   readonly notifications = inject(NotificationService);
   private pollingSubscription?: Subscription;
+  private projectSearchTimeout?: ReturnType<typeof setTimeout>;
   @ViewChild('groupComboboxAnchor') private groupComboboxAnchor?: ElementRef<HTMLElement>;
   @ViewChild('projectComboboxAnchor') private projectComboboxAnchor?: ElementRef<HTMLElement>;
   @ViewChild('environmentComboboxAnchor') private environmentComboboxAnchor?: ElementRef<HTMLElement>;
@@ -102,6 +103,10 @@ export class AppComponent implements OnDestroy {
   });
 
   ngOnDestroy(): void {
+    if (this.projectSearchTimeout) {
+      clearTimeout(this.projectSearchTimeout);
+    }
+
     this.stopMonitoring();
   }
 
@@ -128,6 +133,7 @@ export class AppComponent implements OnDestroy {
     if (field === 'project') {
       this.projectComboboxOpen.set(true);
       this.updateComboboxPosition('project');
+      this.searchRemoteProjectsWhenNeeded(nextValue);
     }
 
     if (field === 'environment') {
@@ -494,6 +500,32 @@ export class AppComponent implements OnDestroy {
         next: (projects) => this.availableProjects.set(projects),
         error: () => this.availableProjects.set([])
       });
+  }
+
+  private searchRemoteProjectsWhenNeeded(searchTerm: string): void {
+    if (this.projectSearchTimeout) {
+      clearTimeout(this.projectSearchTimeout);
+    }
+
+    if (!searchTerm || this.filteredProjects().length > 0) {
+      return;
+    }
+
+    this.projectSearchTimeout = setTimeout(() => {
+      const token = this.token();
+      const selectedGroup = this.availableGroups().find((group) => group.full_path === this.form().group);
+      if (!token || !selectedGroup || this.filteredProjects().length > 0) {
+        return;
+      }
+
+      this.loadingProjects.set(true);
+      this.gitlabApi.getGroupProjects(selectedGroup.id, token, searchTerm)
+        .pipe(finalize(() => this.loadingProjects.set(false)))
+        .subscribe({
+          next: (projects) => this.availableProjects.set(projects),
+          error: () => this.availableProjects.set([])
+        });
+    }, 350);
   }
 
   private loadProjectMonitor(target: ProjectTarget, token: string, previous?: ProjectMonitor) {
